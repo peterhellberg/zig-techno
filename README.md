@@ -23,16 +23,16 @@ is bit-identical to the Emscripten build. Getting there meant mirroring a few C 
   Emscripten links and `std.math.pow` differs in the last bits.
 - clang rewrites `powf(x, 0.5f)` as `sqrtf(x)`, so `envelope` does the same.
 
-The module has no imports. It exports two tracks: `makeSomeTechno`, the
-port of the original (`src/some.zig`), and `makeMoreTechno` (`src/more.zig`), a faster second
-track with a rolling bass, noise hi-hats, a clap and minor 7th chord stabs. For
-each track it also exports the tempo (`bpm`, `stepsPerBeat`, `beatsPerBar`),
-the chord pattern (`chordPattern`, `chordPatternLength`) and the chord root per
-bar (`chordRoots`, `chordRootsLength`), all taking a track index (see
-`trackCount`), so the page can draw the pattern in time without duplicating any
-of it. `TechnoProcessor.js` started as the original worklet; it no longer calls
-`_initialize`, which only an Emscripten module needs, and it switches between
-the tracks when the page asks.
+The module has no imports and exports three functions: `makeSomeTechno`, the
+port of the original (`src/some.zig`), `makeMoreTechno` (`src/more.zig`), a
+faster second track with a rolling bass, noise hi-hats, a clap and minor 7th
+chord stabs, and `trackInfo(track)`. That last one returns a pointer to a small
+fixed-layout struct with the track's tempo, chord pattern and chord root per
+bar (or 0 past the last track), so the page can draw the pattern in time
+without duplicating any of it. The layout is documented and checked at compile
+time in `src/techno.zig`. `TechnoProcessor.js` started as the original
+worklet; it no longer calls `_initialize`, which only an Emscripten module
+needs, and it switches between the tracks when the page asks.
 
 ## Building
 
