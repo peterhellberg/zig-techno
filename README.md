@@ -1,21 +1,24 @@
 # zig-techno
 
-Minimal techno, generated sample by sample in [Zig](https://ziglang.org/), compiled to WebAssembly and played through an [Audio Worklet](https://developer.mozilla.org/en-US/docs/Web/API/AudioWorklet).
+Minimal techno, generated sample by sample in [Zig](https://ziglang.org/), compiled to [WebAssembly](https://webassembly.org/) & played through an [AudioWorklet](https://developer.mozilla.org/en-US/docs/Web/API/AudioWorklet).
 
 ## Background
 
 This is a port of Tero Parviainen's
 [Making Minimal Techno with WebAssembly and a C Compiler](https://wasmtechno.teropa.info/)
-talk (JSHeroes 2024) and its accompanying code at
+talk _(JSHeroes 2024)_ and its accompanying code at
 [teropa/wasm-techno](https://github.com/teropa/wasm-techno).
 
-The original builds the kick, bass, chords and delay in C and compiles them with
-Emscripten. I wanted to see how the same code would look in Zig instead of C,
-and whether Zig could produce the same result without Emscripten.
+> [!Important]
+> The original builds the kick, bass, chords and delay in C and compiles them with
+> Emscripten. I wanted to see how the same code would look in Zig instead of C,
+> and whether Zig could produce the same result without Emscripten.
 
-It does: `src/some.zig` (with the helpers in `src/dsp.zig`) is a line-by-line
+**It does**: `src/some.zig` (with the helpers in `src/dsp.zig`) is a line-by-line
 translation of `techno.c`, and the resulting `techno.wasm` produces output that
-is bit-identical to the Emscripten build. Getting there meant mirroring a few C details explicitly:
+is bit-identical to the Emscripten build.
+
+Getting there meant mirroring a few C details explicitly:
 
 - C silently does some of its math in `double` (`1.0 - t`, `sin`, `tanh`,
   `tBeats * 4.0`); the Zig code spells those conversions out.
@@ -26,13 +29,18 @@ is bit-identical to the Emscripten build. Getting there meant mirroring a few C 
 The module has no imports and exports three functions: `makeSomeTechno`, the
 port of the original (`src/some.zig`), `makeMoreTechno` (`src/more.zig`), a
 faster second track with a rolling bass, noise hi-hats, a clap and minor 7th
-chord stabs, and `trackInfo(track)`. That last one returns a pointer to a small
-fixed-layout struct with the track's tempo, chord pattern and chord root per
-bar (or 0 past the last track), so the page can draw the pattern in time
-without duplicating any of it. The layout is documented and checked at compile
-time in `src/techno.zig`. `TechnoProcessor.js` started as the original
-worklet; it no longer calls `_initialize`, which only an Emscripten module
-needs, and it switches between the tracks when the page asks.
+chord stabs, and `trackInfo(track)`.
+
+That last one returns a pointer to a small fixed-layout struct with the 
+track's tempo, chord pattern and chord root per bar (or 0 past the last track), 
+so the page can draw the pattern in time without duplicating any of it. 
+
+The layout is documented and checked at compile
+time in `src/techno.zig`. 
+
+`TechnoProcessor.js` started as the original worklet; 
+it no longer calls `_initialize`, which only an Emscripten module needs, 
+and it switches between the tracks when the page asks.
 
 ## Building
 
@@ -42,9 +50,10 @@ Requires Zig 0.17.x
 zig build
 ```
 
-This compiles `src/techno.zig` for `wasm32-freestanding` (optimized for speed by
-default) and writes `web/techno.wasm`. Use
-`-Doptimize=safe` for a build with runtime safety checks.
+This compiles `src/techno.zig` for `wasm32-freestanding` 
+_(optimized for speed by default)_ and writes `web/techno.wasm` 
+
+Use `-Doptimize=safe` for a build with runtime safety checks.
 
 ## Running
 
@@ -53,10 +62,15 @@ zig build run
 ```
 
 This builds `web/techno.wasm` and serves the `web/` directory with
-[live](https://github.com/peterhellberg/live), which opens a browser and reloads
-the page when files change. Install it with
-`go install github.com/peterhellberg/live@latest`. Flags after `--` are passed
-on to `live`, e.g. `zig build run -- -open=false -addr 127.0.0.1:8080`.
+[live](https://github.com/peterhellberg/live)
+
+_(which opens a browser and reloads the page when files change)_
+
+> [!Tip]
+> Install it with `go install github.com/peterhellberg/live@latest` 
+>
+> Flags after `--` are passed on to `live`,
+> e.g. `zig build run -- -open=false -addr 127.0.0.1:8080`.
 
 Any other static HTTP server pointed at `web/` works too, such as `npx serve web`.
 
@@ -95,6 +109,7 @@ web/
 Original design, C code, worklet and page by
 [Tero Parviainen](https://github.com/teropa) in
 [teropa/wasm-techno](https://github.com/teropa/wasm-techno) (ISC).
+
 `powf.zig` is derived from musl / Arm optimized-routines (MIT).
 
 ## License
