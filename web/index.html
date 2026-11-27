@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>Zig Techno</title>
+    <meta
+      name="description"
+      content="Minimal techno synthesized sample by sample in Zig, compiled to WebAssembly."
+    />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700&display=swap"
+    />
+    <!-- Start both downloads right away, in parallel with the page -->
+    <link rel="modulepreload" href="vendor/weq8.js" />
+    <link rel="preload" href="techno.wasm" as="fetch" crossorigin />
+    <style>
+      /* Palette and type taken from weq8-ui's own styles. */
+      :root {
+        --bg: #111;
+        --panel: #202020;
+        --border: #373737;
+        --raised: #2a2a2a;
+        --hover: #444444;
+        --muted: #7d7d7d;
+        --accent: #ffcc00;
+        --text: #fff;
+        color-scheme: dark;
+      }
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 500 13px/1.5 "Inter", sans-serif;
+      }
+      body {
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 32px 16px;
+      }
+      main {
+        width: 100%;
+        max-width: 680px;
+        display: grid;
+        gap: 16px;
+      }
+      a {
+        color: inherit;
+        text-decoration-color: var(--muted);
+        text-underline-offset: 2px;
+      }
+      a:hover {
+        color: var(--accent);
+        text-decoration-color: var(--accent);
+      }
+
+      header {
+        display: grid;
+        gap: 16px;
+      }
+      h1 {
+        margin: 0;
+        font-size: 28px;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        line-height: 1.1;
+      }
+      h1 span {
+        color: var(--accent);
+      }
+      .tagline {
+        margin: 4px 0 0;
+        color: var(--muted);
+      }
+      .meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+      .bpm {
+        color: var(--muted);
+        font-size: 11px;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      /* Track switch: Some ⟷ More */
+      .track-switch {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--muted);
+        font: inherit;
+        cursor: pointer;
+      }
+      .track-switch .label {
+        transition: color 0.15s ease;
+      }
+      .track-switch[aria-checked="false"] .some,
+      .track-switch[aria-checked="true"] .more {
+        color: var(--text);
+      }
+      .track-switch .track {
+        position: relative;
+        width: 36px;
+        height: 20px;
+        border-radius: 10px;
+        background: var(--border);
+        transition: background-color 0.15s ease;
+      }
+      .track-switch:hover .track {
+        background: var(--hover);
+      }
+      .track-switch .thumb {
+        position: absolute;
+        top: 3px;
+        left: 3px;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--accent);
+        transition: transform 0.15s ease;
+      }
+      .track-switch[aria-checked="true"] .thumb {
+        transform: translateX(16px);
+      }
+      .track-switch:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 4px;
+        border-radius: 4px;
+      }
+
+      .panel {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+      }
+
+      /* Oscilloscope with the play button on top */
+      .stage {
+        position: relative;
+        height: 220px;
+        overflow: hidden;
+      }
+      #scope {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      #play {
+        position: absolute;
+        inset: 0;
+        margin: auto;
+        width: 72px;
+        height: 72px;
+        display: grid;
+        place-items: center;
+        border: 0;
+        border-radius: 50%;
+        background: var(--accent);
+        color: var(--bg);
+        cursor: pointer;
+        box-shadow: 0 0 0 0 rgba(255, 204, 0, 0.5);
+        transition: transform 0.15s ease, opacity 0.3s ease,
+          background-color 0.15s ease;
+        animation: pulse 2s ease-out infinite;
+      }
+      #play:hover {
+        transform: scale(1.06);
+      }
+      #play:focus-visible {
+        outline: 2px solid var(--text);
+        outline-offset: 4px;
+      }
+      #play svg {
+        width: 28px;
+        height: 28px;
+        fill: currentColor;
+      }
+      #play .pause {
+        display: none;
+      }
+      body.playing #play {
+        animation: none;
+        opacity: 0;
+        background: var(--border);
+        color: var(--text);
+      }
+      body.playing #play .play {
+        display: none;
+      }
+      body.playing #play .pause {
+        display: block;
+      }
+      body.playing .stage:hover #play,
+      body.playing #play:focus-visible {
+        opacity: 0.9;
+      }
+      body.loading #play {
+        animation: none;
+        opacity: 0.6;
+        cursor: progress;
+      }
+      @keyframes pulse {
+        70% {
+          box-shadow: 0 0 0 18px rgba(255, 204, 0, 0);
+        }
+        100% {
+          box-shadow: 0 0 0 0 rgba(255, 204, 0, 0);
+        }
+      }
+      .hint {
+        position: absolute;
+        left: 0;
+        right: 0;
+        bottom: 14px;
+        text-align: center;
+        color: var(--muted);
+        font-size: 11px;
+        pointer-events: none;
+        transition: opacity 0.3s ease;
+      }
+      body.playing .hint {
+        opacity: 0;
+      }
+
+      /* Chord pattern, read from techno.wasm at load */
+      .sequencer {
+        padding: 14px 16px;
+        display: grid;
+        gap: 10px;
+      }
+      .sequencer-label {
+        display: flex;
+        justify-content: space-between;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .steps {
+        display: grid;
+        grid-template-columns: repeat(var(--steps, 16), 1fr);
+        gap: 4px;
+        min-height: 22px; /* One row of steps, before they are drawn in */
+      }
+      .step {
+        height: 22px;
+        border-radius: 4px;
+        background: var(--raised);
+        transition: background-color 0.06s linear;
+      }
+      .step.downbeat {
+        box-shadow: inset 0 -2px 0 var(--border);
+      }
+      .step.hit {
+        background: var(--border);
+        box-shadow: inset 0 0 0 1px var(--accent);
+      }
+      .step.now {
+        background: var(--hover);
+      }
+      /* Fill follows the chord's amplitude envelope, (1 - t)^3 per sixteenth */
+      .step.hit.now {
+        background: color-mix(
+          in srgb,
+          var(--accent) calc(var(--env, 1) * 100%),
+          var(--border)
+        );
+        transition: none;
+      }
+
+      /* weq8-ui has a 600px minimum width; let it scroll on narrow screens */
+      .eq {
+        overflow-x: auto;
+        transition: opacity 0.3s ease;
+      }
+      /* Reserve weq8-ui's final size so nothing below it jumps: it is 0px
+         until its script has loaded and grows to 270px once it has a runtime. */
+      weq8-ui {
+        min-height: 270px;
+      }
+      weq8-ui:not(:defined) {
+        display: block;
+        min-width: 600px;
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+      }
+      body:not(.started) .eq {
+        opacity: 0.35;
+        pointer-events: none;
+      }
+
+      footer {
+        color: var(--muted);
+        font-size: 11px;
+        display: flex;
+        justify-content: space-between;
+        gap: 8px 16px;
+        flex-wrap: wrap;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        #play {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <h1>zig<span>-</span>techno</h1>
+          <p class="tagline">
+            Minimal techno, synthesized sample by sample in Zig and compiled to
+            WebAssembly.
+          </p>
+        </div>
+        <div class="meta">
+          <button
+            class="track-switch"
+            id="track"
+            role="switch"
+            aria-checked="false"
+            aria-label="More techno"
+          >
+            <span class="label some">Some</span>
+            <span class="track"><span class="thumb"></span></span>
+            <span class="label more">More</span>
+          </button>
+          <div class="bpm">120 BPM · 48 kHz</div>
+        </div>
+      </header>
+
+      <section class="panel stage">
+        <canvas id="scope" aria-hidden="true"></canvas>
+        <button id="play" aria-label="Play">
+          <svg class="play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" /></svg>
+          <svg class="pause" viewBox="0 0 24 24">
+            <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" />
+          </svg>
+        </button>
+        <div class="hint">Press play or hit space · switch tracks above</div>
+      </section>
+
+      <section class="panel sequencer" aria-label="Chord pattern">
+        <div class="sequencer-label">
+          <span>Chord pattern</span><span id="bar">bar –</span>
+        </div>
+        <div class="steps" id="steps"></div>
+      </section>
+
+      <section class="eq" aria-label="Equalizer">
+        <weq8-ui></weq8-ui>
+      </section>
+
+      <footer>
+        <span>
+          Based on
+          <a href="https://wasmtechno.teropa.info/">Making Minimal Techno with WebAssembly</a>
+          by Tero Parviainen
+        </span>
+        <a href="https://github.com/peterhellberg/zig-techno">Source on GitHub</a>
+      </footer>
+    </main>
+
+    <script type="module">
+      // weq8 (runtime + <weq8-ui>) bundled with lit into one local file, see
+      // vendor/weq8.js. Loaded without blocking the rest of the page; only
+      // start() needs it.
+      const weq8Module = import("./vendor/weq8.js");
+
+      // Load the synth once: read each track's tempo, chord pattern and chord
+      // roots here, and hand the same bytes to the worklet when playback starts.
+      const wasmCode = await fetch("techno.wasm").then((r) => r.arrayBuffer());
+      const { instance } = await WebAssembly.instantiate(wasmCode);
+      const tracks = readTracks(instance.exports);
+
+      function readTracks(e) {
+        const mem = e.memory.buffer;
+        return Array.from({ length: e.trackCount() }, (_, t) => {
+          const info = {
+            bpm: e.bpm(t),
+            stepsPerBeat: e.stepsPerBeat(t),
+            beatsPerBar: e.beatsPerBar(t),
+            chordPattern: [...new Uint8Array(mem, e.chordPattern(t), e.chordPatternLength(t))],
+            chordRoots: [...new Float32Array(mem, e.chordRoots(t), e.chordRootsLength(t))],
+          };
+          info.stepsPerSecond = (info.bpm / 60) * info.stepsPerBeat;
+          info.stepsPerBar = info.stepsPerBeat * info.beatsPerBar;
+          return info;
+        });
+      }
+
+      // Context time of the audio reaching the speakers right now. Using
+      // ctx.currentTime would run ahead of what is heard by the output latency.
+      function heardTime() {
+        const ts = ctx.getOutputTimestamp?.();
+        if (ts && ts.contextTime > 0) {
+          if (ctx.state !== "running") return ts.contextTime;
+          // Extrapolate from when the timestamp was taken to this frame.
+          const elapsed = (performance.now() - ts.performanceTime) / 1000;
+          return ts.contextTime + Math.max(0, elapsed);
+        }
+        return ctx.currentTime - (ctx.outputLatency || 0) - (ctx.baseLatency || 0);
+      }
+
+      const body = document.body;
+      const play = document.getElementById("play");
+      const trackSwitch = document.getElementById("track");
+      const barLabel = document.getElementById("bar");
+      const bpmLabel = document.querySelector(".bpm");
+      const stepsEl = document.getElementById("steps");
+
+      // The pattern currently on screen
+      let shownTrack = -1;
+      let steps = [];
+      let lastStep = -1;
+      let lastAbsStep = -1;
+
+      function showTrack(t) {
+        if (t === shownTrack) return;
+        shownTrack = t;
+        const info = tracks[t];
+        stepsEl.style.setProperty("--steps", info.chordPattern.length);
+        steps = info.chordPattern.map((hit, i) => {
+          const el = document.createElement("div");
+          el.className = "step";
+          el.classList.toggle("hit", hit !== 0);
+          el.classList.toggle("downbeat", i % info.stepsPerBeat === 0);
+          return el;
+        });
+        stepsEl.replaceChildren(...steps);
+        bpmLabel.textContent = `${info.bpm} BPM · 48 kHz`;
+        barLabel.textContent = "bar –";
+        lastStep = lastAbsStep = -1;
+      }
+
+      // Which track to play; the display follows what is heard, see draw()
+      let selectedTrack = 0;
+      showTrack(selectedTrack);
+
+      trackSwitch.addEventListener("click", () => {
+        selectedTrack = selectedTrack ? 0 : 1;
+        trackSwitch.setAttribute("aria-checked", String(selectedTrack === 1));
+        trackSwitch.setAttribute("aria-label", selectedTrack ? "Some techno" : "More techno");
+        worklet?.port.postMessage({ track: selectedTrack });
+        if (!segments.length) showTrack(selectedTrack);
+      });
+
+      const canvas = document.getElementById("scope");
+      const g = canvas.getContext("2d");
+      const accent = getComputedStyle(document.documentElement)
+        .getPropertyValue("--accent")
+        .trim();
+
+      let ctx, worklet, analyser, samples;
+      // Each time the worklet starts or switches track it reports
+      // { track, contextTime, trackTime }: from contextTime on, that track is
+      // heard at its own trackTime.
+      const segments = [];
+
+      async function start() {
+        body.classList.add("loading");
+        ctx = new AudioContext({ sampleRate: 48000 });
+        await ctx.resume();
+
+        await ctx.audioWorklet.addModule("TechnoProcessor.js");
+        worklet = new AudioWorkletNode(ctx, "techno-processor");
+        worklet.port.onmessage = ({ data }) => segments.push(data);
+        worklet.port.postMessage({ track: selectedTrack, wasmCode });
+
+        const { WEQ8Runtime } = await weq8Module;
+        const weq8 = new WEQ8Runtime(ctx);
+        analyser = ctx.createAnalyser();
+        analyser.fftSize = 2048;
+        samples = new Float32Array(analyser.fftSize);
+
+        worklet.connect(weq8.input);
+        weq8.output.connect(analyser);
+        analyser.connect(ctx.destination);
+        document.querySelector("weq8-ui").runtime = weq8;
+
+        body.classList.remove("loading");
+        body.classList.add("started", "playing");
+        play.setAttribute("aria-label", "Pause");
+      }
+
+      async function toggle() {
+        if (body.classList.contains("loading")) return;
+        if (!ctx) return start();
+        if (ctx.state === "running") {
+          await ctx.suspend();
+          body.classList.remove("playing");
+          play.setAttribute("aria-label", "Play");
+        } else {
+          await ctx.resume();
+          body.classList.add("playing");
+          play.setAttribute("aria-label", "Pause");
+        }
+      }
+
+      play.addEventListener("click", toggle);
+      document.addEventListener("keydown", (e) => {
+        if (e.code !== "Space" || e.repeat) return;
+        if (e.target.closest("button, input, select, weq8-ui")) return;
+        e.preventDefault();
+        toggle();
+      });
+
+      function resize() {
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = Math.round(canvas.clientWidth * dpr);
+        canvas.height = Math.round(canvas.clientHeight * dpr);
+      }
+      new ResizeObserver(resize).observe(canvas);
+      resize();
+
+      function draw() {
+        const { width: w, height: h } = canvas;
+        const mid = h / 2;
+        g.clearRect(0, 0, w, h);
+
+        // Center guide line
+        g.fillStyle = "#2a2a2a";
+        g.fillRect(0, Math.round(mid), w, 1);
+
+        if (analyser) {
+          analyser.getFloatTimeDomainData(samples);
+          g.lineWidth = 2 * (window.devicePixelRatio || 1);
+          g.lineJoin = "round";
+          g.strokeStyle = accent;
+          g.shadowColor = accent;
+          g.shadowBlur = 12;
+          g.beginPath();
+          for (let i = 0; i < samples.length; i++) {
+            const x = (i / (samples.length - 1)) * w;
+            const y = mid - samples[i] * mid * 0.9;
+            i ? g.lineTo(x, y) : g.moveTo(x, y);
+          }
+          g.stroke();
+          g.shadowBlur = 0;
+        }
+
+        if (ctx && segments.length) {
+          // Find the segment being heard now; older ones are done with.
+          const now = heardTime();
+          while (segments.length > 1 && segments[1].contextTime <= now) segments.shift();
+          const seg = segments[0];
+          const t = now - seg.contextTime + seg.trackTime;
+          if (now >= seg.contextTime) {
+            showTrack(seg.track);
+            const info = tracks[seg.track];
+            // Same math as the synth: steps and bars counted on the track's clock.
+            const stepTime = t * info.stepsPerSecond;
+            const absStep = Math.floor(stepTime);
+            const step = absStep % steps.length;
+            if (absStep !== lastAbsStep) {
+              steps[lastStep]?.classList.remove("now");
+              steps[step].classList.add("now");
+              lastStep = step;
+              lastAbsStep = absStep;
+              const bar = Math.floor(absStep / info.stepsPerBar);
+              const cycle = info.chordRoots.length;
+              const root = info.chordRoots[bar % cycle];
+              barLabel.textContent = `bar ${(bar % cycle) + 1}/${cycle} · chord ${Math.round(root)} Hz`;
+            }
+            const env = Math.pow(1 - (stepTime - absStep), 3);
+            steps[step].style.setProperty("--env", env.toFixed(3));
+          }
+        }
+
+        requestAnimationFrame(draw);
+      }
+      requestAnimationFrame(draw);
+    </script>
+  </body>
+</html>
