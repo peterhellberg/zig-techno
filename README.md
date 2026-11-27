@@ -36,7 +36,7 @@ needs, and it switches between the tracks when the page asks.
 
 ## Building
 
-Requires Zig 0.17.
+Requires Zig 0.17.x
 
 ```sh
 zig build
