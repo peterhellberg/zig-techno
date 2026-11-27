@@ -137,6 +137,10 @@
       .track-switch[aria-checked="true"] .thumb {
         transform: translateX(16px);
       }
+      .track-switch:disabled {
+        opacity: 0.6;
+        cursor: progress;
+      }
       .track-switch:focus-visible {
         outline: 2px solid var(--accent);
         outline-offset: 4px;
@@ -173,7 +177,7 @@
         background: var(--accent);
         color: var(--bg);
         cursor: pointer;
-        box-shadow: 0 0 0 0 rgba(255, 204, 0, 0.5);
+        box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 50%, transparent);
         transition: transform 0.15s ease, opacity 0.3s ease,
           background-color 0.15s ease;
         animation: pulse 2s ease-out infinite;
@@ -209,17 +213,18 @@
       body.playing #play:focus-visible {
         opacity: 0.9;
       }
-      body.loading #play {
+      body.loading #play,
+      #play:disabled {
         animation: none;
         opacity: 0.6;
         cursor: progress;
       }
       @keyframes pulse {
         70% {
-          box-shadow: 0 0 0 18px rgba(255, 204, 0, 0);
+          box-shadow: 0 0 0 18px transparent;
         }
         100% {
-          box-shadow: 0 0 0 0 rgba(255, 204, 0, 0);
+          box-shadow: 0 0 0 0 transparent;
         }
       }
       .hint {
@@ -235,6 +240,9 @@
       }
       body.playing .hint {
         opacity: 0;
+      }
+      .hint.error {
+        color: var(--accent);
       }
 
       /* Chord pattern, read from techno.wasm at load */
@@ -336,24 +344,25 @@
             role="switch"
             aria-checked="false"
             aria-label="More techno"
+            disabled
           >
             <span class="label some">Some</span>
             <span class="track"><span class="thumb"></span></span>
             <span class="label more">More</span>
           </button>
-          <div class="bpm">120 BPM · 48 kHz</div>
+          <div class="bpm">&nbsp;</div>
         </div>
       </header>
 
       <section class="panel stage">
         <canvas id="scope" aria-hidden="true"></canvas>
-        <button id="play" aria-label="Play">
+        <button id="play" aria-label="Play" disabled>
           <svg class="play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" /></svg>
           <svg class="pause" viewBox="0 0 24 24">
             <path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" />
           </svg>
         </button>
-        <div class="hint">Press play or hit space · switch tracks above</div>
+        <div class="hint" id="hint">Press play or hit space · switch tracks above</div>
       </section>
 
       <section class="panel sequencer" aria-label="Chord pattern">
@@ -383,11 +392,41 @@
       // start() needs it.
       const weq8Module = import("./vendor/weq8.js");
 
-      // Load the synth once: read each track's tempo, chord pattern and chord
-      // roots here, and hand the same bytes to the worklet when playback starts.
-      const wasmCode = await fetch("techno.wasm").then((r) => r.arrayBuffer());
-      const { instance } = await WebAssembly.instantiate(wasmCode);
-      const tracks = readTracks(instance.exports);
+      // Must match sample_rate in src/dsp.zig
+      const sampleRate = 48000;
+
+      const body = document.body;
+      const play = document.getElementById("play");
+      const hint = document.getElementById("hint");
+      const trackSwitch = document.getElementById("track");
+      const barLabel = document.getElementById("bar");
+      const bpmLabel = document.querySelector(".bpm");
+      const stepsEl = document.getElementById("steps");
+      const canvas = document.getElementById("scope");
+      const g = canvas.getContext("2d");
+      const css = getComputedStyle(document.documentElement);
+      const accent = css.getPropertyValue("--accent").trim();
+      const raised = css.getPropertyValue("--raised").trim();
+
+      // Synth, read from techno.wasm at the bottom of this script
+      let wasmCode;
+      let tracks = [];
+      let selectedTrack = 0; // Which track to play; the display follows what is heard
+
+      // Audio graph, created by start()
+      let ctx, worklet, analyser, samples;
+      // Each time the worklet starts or switches track it reports
+      // { track, contextTime, trackTime }: from contextTime on, that track is
+      // heard at its own trackTime.
+      const segments = [];
+
+      // The pattern currently on screen
+      let shownTrack = -1;
+      let steps = [];
+      let lastStep = -1;
+      let lastAbsStep = -1;
+
+      let dpr = 1;
 
       // Reads trackInfo(t) for t = 0, 1, … until it returns 0. The layout of
       // TrackInfo (7 × 4 bytes, little-endian) is documented and checked at
@@ -425,19 +464,6 @@
         return ctx.currentTime - (ctx.outputLatency || 0) - (ctx.baseLatency || 0);
       }
 
-      const body = document.body;
-      const play = document.getElementById("play");
-      const trackSwitch = document.getElementById("track");
-      const barLabel = document.getElementById("bar");
-      const bpmLabel = document.querySelector(".bpm");
-      const stepsEl = document.getElementById("steps");
-
-      // The pattern currently on screen
-      let shownTrack = -1;
-      let steps = [];
-      let lastStep = -1;
-      let lastAbsStep = -1;
-
       function showTrack(t) {
         if (t === shownTrack) return;
         shownTrack = t;
@@ -451,72 +477,67 @@
           return el;
         });
         stepsEl.replaceChildren(...steps);
-        bpmLabel.textContent = `${info.bpm} BPM · 48 kHz`;
+        bpmLabel.textContent = `${info.bpm} BPM · ${sampleRate / 1000} kHz`;
         barLabel.textContent = "bar –";
         lastStep = lastAbsStep = -1;
       }
 
-      // Which track to play; the display follows what is heard, see draw()
-      let selectedTrack = 0;
-      showTrack(selectedTrack);
+      const hintText = hint.textContent;
+      function showError(message) {
+        hint.textContent = message ?? hintText;
+        hint.classList.toggle("error", message !== undefined);
+      }
 
-      trackSwitch.addEventListener("click", () => {
-        selectedTrack = selectedTrack ? 0 : 1;
-        trackSwitch.setAttribute("aria-checked", String(selectedTrack === 1));
-        trackSwitch.setAttribute("aria-label", selectedTrack ? "Some techno" : "More techno");
-        worklet?.port.postMessage({ track: selectedTrack });
-        if (!segments.length) showTrack(selectedTrack);
-      });
-
-      const canvas = document.getElementById("scope");
-      const g = canvas.getContext("2d");
-      const accent = getComputedStyle(document.documentElement)
-        .getPropertyValue("--accent")
-        .trim();
-
-      let ctx, worklet, analyser, samples;
-      // Each time the worklet starts or switches track it reports
-      // { track, contextTime, trackTime }: from contextTime on, that track is
-      // heard at its own trackTime.
-      const segments = [];
+      function setPlaying(playing) {
+        body.classList.toggle("playing", playing);
+        play.setAttribute("aria-label", playing ? "Pause" : "Play");
+      }
 
       async function start() {
         body.classList.add("loading");
-        ctx = new AudioContext({ sampleRate: 48000 });
-        await ctx.resume();
+        try {
+          ctx = new AudioContext({ sampleRate });
+          await ctx.resume();
 
-        await ctx.audioWorklet.addModule("TechnoProcessor.js");
-        worklet = new AudioWorkletNode(ctx, "techno-processor");
-        worklet.port.onmessage = ({ data }) => segments.push(data);
-        worklet.port.postMessage({ track: selectedTrack, wasmCode });
+          await ctx.audioWorklet.addModule("TechnoProcessor.js");
+          worklet = new AudioWorkletNode(ctx, "techno-processor");
+          worklet.port.onmessage = ({ data }) => segments.push(data);
+          worklet.port.postMessage({ track: selectedTrack, wasmCode });
 
-        const { WEQ8Runtime } = await weq8Module;
-        const weq8 = new WEQ8Runtime(ctx);
-        analyser = ctx.createAnalyser();
-        analyser.fftSize = 2048;
-        samples = new Float32Array(analyser.fftSize);
+          const { WEQ8Runtime } = await weq8Module;
+          const weq8 = new WEQ8Runtime(ctx);
+          analyser = ctx.createAnalyser();
+          analyser.fftSize = 2048;
+          samples = new Float32Array(analyser.fftSize);
 
-        worklet.connect(weq8.input);
-        weq8.output.connect(analyser);
-        analyser.connect(ctx.destination);
-        document.querySelector("weq8-ui").runtime = weq8;
+          worklet.connect(weq8.input);
+          weq8.output.connect(analyser);
+          analyser.connect(ctx.destination);
+          document.querySelector("weq8-ui").runtime = weq8;
 
-        body.classList.remove("loading");
-        body.classList.add("started", "playing");
-        play.setAttribute("aria-label", "Pause");
+          body.classList.add("started");
+          setPlaying(true);
+          showError(); // Clear any error from an earlier attempt
+        } catch (err) {
+          // Tear down whatever was set up, so pressing play tries again.
+          ctx?.close();
+          ctx = worklet = analyser = undefined;
+          segments.length = 0;
+          showError(`Couldn't start audio: ${err.message}`);
+        } finally {
+          body.classList.remove("loading");
+        }
       }
 
       async function toggle() {
-        if (body.classList.contains("loading")) return;
+        if (play.disabled || body.classList.contains("loading")) return;
         if (!ctx) return start();
         if (ctx.state === "running") {
           await ctx.suspend();
-          body.classList.remove("playing");
-          play.setAttribute("aria-label", "Play");
+          setPlaying(false);
         } else {
           await ctx.resume();
-          body.classList.add("playing");
-          play.setAttribute("aria-label", "Pause");
+          setPlaying(true);
         }
       }
 
@@ -528,8 +549,16 @@
         toggle();
       });
 
+      trackSwitch.addEventListener("click", () => {
+        selectedTrack = selectedTrack ? 0 : 1;
+        trackSwitch.setAttribute("aria-checked", String(selectedTrack === 1));
+        trackSwitch.setAttribute("aria-label", selectedTrack ? "Some techno" : "More techno");
+        worklet?.port.postMessage({ track: selectedTrack });
+        if (!segments.length) showTrack(selectedTrack);
+      });
+
       function resize() {
-        const dpr = window.devicePixelRatio || 1;
+        dpr = window.devicePixelRatio || 1;
         canvas.width = Math.round(canvas.clientWidth * dpr);
         canvas.height = Math.round(canvas.clientHeight * dpr);
       }
@@ -542,12 +571,12 @@
         g.clearRect(0, 0, w, h);
 
         // Center guide line
-        g.fillStyle = "#2a2a2a";
+        g.fillStyle = raised;
         g.fillRect(0, Math.round(mid), w, 1);
 
         if (analyser) {
           analyser.getFloatTimeDomainData(samples);
-          g.lineWidth = 2 * (window.devicePixelRatio || 1);
+          g.lineWidth = 2 * dpr;
           g.lineJoin = "round";
           g.strokeStyle = accent;
           g.shadowColor = accent;
@@ -593,6 +622,20 @@
         requestAnimationFrame(draw);
       }
       requestAnimationFrame(draw);
+
+      // Load the synth once: read each track's tempo, chord pattern and chord
+      // roots here, and hand the same bytes to the worklet when playback starts.
+      try {
+        const response = await fetch("techno.wasm");
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        wasmCode = await response.arrayBuffer();
+        const { instance } = await WebAssembly.instantiate(wasmCode);
+        tracks = readTracks(instance.exports);
+        showTrack(selectedTrack);
+        play.disabled = trackSwitch.disabled = false;
+      } catch (err) {
+        showError(`Couldn't load techno.wasm: ${err.message}`);
+      }
     </script>
   </body>
 </html>
