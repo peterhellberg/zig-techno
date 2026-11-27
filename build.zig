@@ -23,14 +23,7 @@ pub fn build(b: *std.Build) void {
     exe.root_module.export_symbol_names = &.{
         "makeSomeTechno",
         "makeMoreTechno",
-        "trackCount",
-        "bpm",
-        "stepsPerBeat",
-        "beatsPerBar",
-        "chordPattern",
-        "chordPatternLength",
-        "chordRoots",
-        "chordRootsLength",
+        "trackInfo",
     };
     // Match the emscripten build: fixed 16 MiB memory.
     exe.initial_memory = 16 * 1024 * 1024;

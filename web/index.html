@@ -389,20 +389,27 @@
       const { instance } = await WebAssembly.instantiate(wasmCode);
       const tracks = readTracks(instance.exports);
 
+      // Reads trackInfo(t) for t = 0, 1, … until it returns 0. The layout of
+      // TrackInfo (7 × 4 bytes, little-endian) is documented and checked at
+      // compile time in src/techno.zig.
       function readTracks(e) {
         const mem = e.memory.buffer;
-        return Array.from({ length: e.trackCount() }, (_, t) => {
+        const tracks = [];
+        for (let t = 0, ptr; (ptr = e.trackInfo(t)); t++) {
+          const v = new DataView(mem, ptr, 28);
+          const u32 = (offset) => v.getUint32(offset, true);
           const info = {
-            bpm: e.bpm(t),
-            stepsPerBeat: e.stepsPerBeat(t),
-            beatsPerBar: e.beatsPerBar(t),
-            chordPattern: [...new Uint8Array(mem, e.chordPattern(t), e.chordPatternLength(t))],
-            chordRoots: [...new Float32Array(mem, e.chordRoots(t), e.chordRootsLength(t))],
+            bpm: v.getFloat32(0, true),
+            stepsPerBeat: u32(4),
+            beatsPerBar: u32(8),
+            chordPattern: [...new Uint8Array(mem, u32(12), u32(16))],
+            chordRoots: [...new Float32Array(mem, u32(20), u32(24))],
           };
           info.stepsPerSecond = (info.bpm / 60) * info.stepsPerBeat;
           info.stepsPerBar = info.stepsPerBeat * info.beatsPerBar;
-          return info;
-        });
+          tracks.push(info);
+        }
+        return tracks;
       }
 
       // Context time of the audio reaching the speakers right now. Using
