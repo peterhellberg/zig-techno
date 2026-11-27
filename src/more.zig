@@ -18,7 +18,7 @@ pub const steps_per_beat = 4; // Sixteenth notes
 pub const beats_per_bar = 4; // 4/4 time
 
 // Chord stab pattern in sixteenth notes, 1 = play
-pub const chord_pattern = [16]u8{
+pub const chord_pattern = [_]u8{
     1, 0, 0, 1,
     0, 0, 1, 0,
     0, 1, 0, 0,
@@ -27,15 +27,15 @@ pub const chord_pattern = [16]u8{
 
 // Chord root for each bar: A, F, G, E (just intonation from A3)
 const root: f32 = 220.0;
-pub const chord_roots = [4]f32{ root, root * 0.8, root * (8.0 / 9.0), root * 0.75 };
+pub const chord_roots = [_]f32{ root, root * 0.8, root * (8.0 / 9.0), root * 0.75 };
 
 // Minor 7th chord: root, minor 3rd, 5th, minor 7th
-const chord_ratios = [4]f32{ 1.0, 6.0 / 5.0, 3.0 / 2.0, 9.0 / 5.0 };
+const chord_ratios = [_]f32{ 1.0, 6.0 / 5.0, 3.0 / 2.0, 9.0 / 5.0 };
 
 // Dotted 8th note at this tempo
 const delay_time: f32 = 0.75 * 60.0 / tempo_bpm;
 
-var output_buffer: [128]f32 = undefined;
+var output_buffer: [dsp.block_len]f32 = undefined;
 
 var t_samples: u64 = 0;
 var kick_phase: f32 = 0.0;
@@ -56,7 +56,8 @@ fn noise() f32 {
 pub fn render() [*]f32 {
     for (&output_buffer) |*out| {
         // Keep time in f64 so the groove doesn't drift on long runs
-        const t_seconds = @as(f64, @floatFromInt(t_samples)) / sample_rate;
+        const samples: f64 = @floatFromInt(t_samples);
+        const t_seconds = samples / sample_rate;
         t_samples += 1;
         const t_beats = t_seconds * (tempo_bpm / 60.0);
         const beat: u64 = @intFromFloat(t_beats);
@@ -104,7 +105,7 @@ pub fn render() [*]f32 {
         }
         const chord_hit: f32 = @floatFromInt(chord_pattern[@intCast(step % chord_pattern.len)]);
         chord *= envelope(step_frac, 0.05, 4.0) * chord_hit;
-        chord = chord + delay.process(chord, 0.55, delay_time) * 0.45; // Dotted 8th feedback delay
+        chord += delay.process(chord, 0.55, delay_time) * 0.45; // Dotted 8th feedback delay
 
         out.* = kick + (bass + open_hat + clap + chord) * duck + closed_hat;
     }
