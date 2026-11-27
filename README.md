@@ -66,9 +66,9 @@ can be used to shape the output.
 
 ## Deployment
 
-`.github/workflows/pages.yml` builds the project with Zig 0.17.1 on every push to
-`main` and deploys `web/` to GitHub Pages. Enable it once under
-**Settings → Pages → Build and deployment → Source: GitHub Actions**.
+`.github/workflows/pages.yml` builds the project with Zig 0.17.1 and deploys
+`web/` to GitHub Pages on pushes to `main` that touch `src/`, `web/`,
+`build.zig` or the workflow itself, and on demand from the Actions tab.
 
 ## Layout
 
