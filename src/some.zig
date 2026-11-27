@@ -18,7 +18,7 @@ pub const beats_per_bar = 4; // 4/4 time
 
 // Rhythm pattern in sixteenth notes
 // 1 = play chord, 0 = don't play chord
-pub const chord_pattern = [16]u8{
+pub const chord_pattern = [_]u8{
     0, 1, 0, 0,
     0, 0, 1, 0,
     1, 0, 0, 1,
@@ -29,11 +29,11 @@ pub const chord_pattern = [16]u8{
 const bass_freq: f32 = 50.0; // Hz
 const chord_root: f32 = bass_freq * 4.0; // 200Hz, 2 octaves above bass
 const fifth_down: f32 = @as(f32, 2.0) / 3.0; // Perfect 5th down
-pub const chord_roots = [4]f32{ chord_root, chord_root, chord_root * fifth_down, chord_root * fifth_down };
+pub const chord_roots = [_]f32{ chord_root, chord_root, chord_root * fifth_down, chord_root * fifth_down };
 
 var delay: dsp.DelayLine = .{};
 
-var output_buffer: [128]f32 = undefined; // Array of samples
+var output_buffer: [dsp.block_len]f32 = undefined; // Array of samples
 
 var t_samples: u64 = 0; // Accumulated samples
 // Accumulate phase over time
@@ -44,13 +44,13 @@ var chord_phase2: f32 = 0.0;
 var chord_phase3: f32 = 0.0;
 
 pub fn render() [*]f32 {
-    // Process 128 samples into the array
+    // Process one block of samples into the array
     for (&output_buffer) |*out| {
         const t_seconds = timesSampleDur(@floatFromInt(t_samples)); // Current time
         t_samples += 1;
         const t_beats = t_seconds * (tempo_bpm / 60.0); // Current beat
         const t_beat_frac = t_beats - @trunc(t_beats); // Time within beat (0-1)
-        const bar: i32 = @intFromFloat(t_beats / beats_per_bar); // Current bar
+        const bar: usize = @intFromFloat(t_beats / beats_per_bar); // Current bar
         const t_sixteenths: f32 = @floatCast(@as(f64, t_beats) * steps_per_beat); // Current 16th note
         const t_sixteenth_frac = t_sixteenths - @trunc(t_sixteenths); // Time within 16th (0-1)
 
@@ -67,7 +67,7 @@ pub fn render() [*]f32 {
         bass *= (0.2 - envelope(t_beat_frac, 0.2, 0.5)); // "Sidechaining"
 
         // Chords
-        const chord_freq = chord_roots[@intCast(@rem(bar, chord_roots.len))];
+        const chord_freq = chord_roots[bar % chord_roots.len];
         chord_phase1 = phasor(chord_phase1, chord_freq);
         chord_phase2 = phasor(chord_phase2, chord_freq * 3.0 / 2.0); // Perfect 5th
         chord_phase3 = phasor(chord_phase3, chord_freq * 6.0 / 5.0); // Minor 3rd
@@ -75,10 +75,10 @@ pub fn render() [*]f32 {
             saw6f(chord_phase1 * two_pi) +
             saw6f(chord_phase2 * two_pi) +
             saw6f(chord_phase3 * two_pi);
-        const chord_pattern_index: usize = @intCast(@rem(@as(i32, @intFromFloat(t_sixteenths)), chord_pattern.len)); // 0-15
-        const chord_hit: f32 = @floatFromInt(chord_pattern[chord_pattern_index]); // 0 or 1 if chord should play
+        const sixteenth: usize = @intFromFloat(t_sixteenths);
+        const chord_hit: f32 = @floatFromInt(chord_pattern[sixteenth % chord_pattern.len]); // 0 or 1 if chord should play
         chord *= envelope(t_sixteenth_frac, 0.1, 3.0) * chord_hit;
-        chord = chord + delay.process(chord, 0.5, 0.375) * 0.4; // Dotted 8th feedback delay
+        chord += delay.process(chord, 0.5, 0.375) * 0.4; // Dotted 8th feedback delay
 
         out.* = kick + bass + chord; // Output
     }
